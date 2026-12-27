@@ -1,0 +1,77 @@
+name: EvalForge
+description: Unit tests for AI agents. Plain-English rules, graded by a judge model with evidence, in CI.
+author: Sriram Durvasula
+branding:
+  icon: check-square
+  color: orange
+
+inputs:
+  suite:
+    description: Path to the suite YAML file.
+    required: true
+  version:
+    description: EvalForge version to install, like `0.2.0`, or `latest`.
+    default: latest
+  target:
+    description: Which `local`/`ci` blocks to use. Empty means automatic (`ci` on GitHub Actions).
+    default: ""
+  args:
+    description: Extra arguments for `evalforge run`, like `-v -j 4`.
+    default: ""
+
+outputs:
+  report:
+    description: Path to the HTML report written by the run.
+    value: ${{ steps.run.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install EvalForge
+      shell: bash
+      env:
+        EF_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64)     target=x86_64-unknown-linux-gnu;  ext=tar.gz ;;
+          Linux-ARM64)   target=aarch64-unknown-linux-gnu; ext=tar.gz ;;
+          macOS-ARM64)   target=aarch64-apple-darwin;      ext=tar.gz ;;
+          macOS-X64)     target=x86_64-apple-darwin;       ext=tar.gz ;;
+          Windows-X64)   target=x86_64-pc-windows-msvc;    ext=zip ;;
+          *) echo "::error::EvalForge has no build for ${RUNNER_OS}-${RUNNER_ARCH}"; exit 1 ;;
+        esac
+        if [ "$EF_VERSION" = latest ]; then
+          base=https://github.com/sriram613/evalforge/releases/latest/download
+        else
+          base=https://github.com/sriram613/evalforge/releases/download/v${EF_VERSION#v}
+        fi
+        file="evalforge-${target}.${ext}"
+        dir="${RUNNER_TEMP}/evalforge"
+        mkdir -p "$dir" && cd "$dir"
+        curl -fsSL --retry 3 -o "$file" "$base/$file"
+        curl -fsSL --retry 3 -o "$file.sha256" "$base/$file.sha256"
+        # The checksum file names the archive; verify before running anything.
+        if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
+        if [ "$ext" = zip ]; then unzip -q "$file"; else tar xzf "$file"; fi
+        echo "$dir/evalforge-${target}" >> "$GITHUB_PATH"
+
+    - name: Run the suite
+      id: run
+      shell: bash
+      env:
+        EF_SUITE: ${{ inputs.suite }}
+        EF_TARGET: ${{ inputs.target }}
+        EF_ARGS: ${{ inputs.args }}
+      run: |
+        set -uo pipefail
+        evalforge --version
+        marker="${RUNNER_TEMP}/evalforge-started"; touch "$marker"
+        # EF_ARGS is split on spaces on purpose, so `-v -j 4` becomes three arguments.
+        # shellcheck disable=SC2086
+        evalforge run "$EF_SUITE" ${EF_TARGET:+--target "$EF_TARGET"} $EF_ARGS
+        status=$?
+        # The report this run wrote, wherever --history-dir and the target put it.
+        report=$(find . -name report.html -newer "$marker" -not -path './node_modules/*' 2>/dev/null | head -1)
+        echo "report=${report#./}" >> "$GITHUB_OUTPUT"
+        exit $status
