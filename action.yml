@@ -1,4 +1,4 @@
-name: EvalForge
+name: EvalForge Agent Evals
 description: Unit tests for AI agents. Plain-English rules, graded by a judge model with evidence, in CI.
 author: Sriram Durvasula
 branding:
