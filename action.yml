@@ -53,7 +53,8 @@ runs:
         curl -fsSL --retry 3 -o "$file.sha256" "$base/$file.sha256"
         # The checksum file names the archive; verify before running anything.
         if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
-        if [ "$ext" = zip ]; then unzip -q "$file"; else tar xzf "$file"; fi
+        # Windows runners' Git Bash has no unzip; PowerShell is always there.
+        if [ "$ext" = zip ]; then pwsh -NoProfile -Command "Expand-Archive -Path '$file' -DestinationPath ."; else tar xzf "$file"; fi
         echo "$dir/evalforge-${target}" >> "$GITHUB_PATH"
 
     - name: Run the suite
